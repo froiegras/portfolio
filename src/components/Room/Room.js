@@ -1,12 +1,23 @@
 import React, { Suspense, useMemo, useRef, useState, useCallback, useEffect } from 'react';
-import { useGLTF, useProgress, OrbitControls, useHelper } from '@react-three/drei';
+import { useGLTF, useProgress, OrbitControls, useHelper, useTexture } from '@react-three/drei';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { Canvas, useFrame } from '@react-three/fiber';
 import './Room.css';
+
+const SCREEN_NIGHT = '/assets/room/screen-night.webp';
+const SCREEN_DAY = '/assets/room/screen-day.webp';
 
 const SHOTS = {
   room: { pos: [-0.07, 1.27, 2.65], look: [0, 1.15, -1.45] },
   monitor: { pos: [0, 1.25, -0.72], look: [0, 1.25, -1.47] },
+};
+
+const SCREEN_PLANE = {
+  fitW: 0.92,
+  fitH: 0.85,
+  lift: 0.003,
+  shiftY: 0,
+  flip: false,
 };
 
 function CameraRig({ entering, onArrived }) {
@@ -65,25 +76,157 @@ const WALL_GAP = 0;
 const MONITOR_LIFT = 0.0001;
 const SHELF_LIFT = 0.2;
 const LAMP = {
-  color: '#ffe2b8',    // warm white
-  night: 1.4,          // brightness at night
-  day: 0.3,            // brightness in the day, and 0 turns it off
-  rise: 0.5,           // meters above the top of the monitor
-  forward: 0.3,        // meters in front of the screen (toward the camera)
-  angle: 0.6,          // half-width of the cone, in radians
-  penumbra: 0.9,       // 0 = hard edge, 1 = very soft
-  visible: true,       // draw a small lamp bar, so the light has a visible source
+  color: '#ffe2b8',
+  night: 1.4,
+  day: 0,
+  rise: 0.5,
+  forward: -0.1,
+  angle: 0.6,
+  penumbra: 0.9,
+  visible: true,
 };
-
-const SHELF_BOOKS = [
-  [-0.45, 0.22, 0.045, '#7c8cff'],
-  [-0.4, 0.18, 0.04, '#c26d6d'],
-  [-0.355, 0.2, 0.035, '#6dab8c'],
-  [-0.31, 0.15, 0.04, '#d9b26b'],
-];
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const fmt = (v) => v.toArray().map(round2);
+
+function firstMesh(obj) {
+  let found = null;
+  obj?.traverse((o) => {
+    if (!found && o.isMesh) found = o;
+  });
+  return found;
+}
+
+function prepare(tex, aspect, flipY, gl) {
+  tex.flipY = flipY;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+  fitCover(tex, aspect);
+}
+
+function fitCover(tex, meshAspect) {
+  const { width, height } = tex.image;
+  const imgAspect = width / height;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  if (imgAspect > meshAspect) {
+    const r = meshAspect / imgAspect;
+    tex.repeat.set(r, 1);
+    tex.offset.set((1 - r) / 2, 0);
+  } else {
+    const r = imgAspect / meshAspect;
+    tex.repeat.set(1, r);
+    tex.offset.set(0, (1 - r) / 2);
+  }
+  tex.needsUpdate = true;
+}
+
+function findPanel(monitor) {
+  const clone = monitor.clone();
+  clone.updateMatrixWorld(true);
+
+  let best = null;
+  clone.traverse((o) => {
+    if (!o.isMesh) return;
+    const box = new THREE.Box3().setFromObject(o);
+    const size = box.getSize(new THREE.Vector3());
+    const [a, b] = [size.x, size.y, size.z].sort((p, q) => q - p);
+    if (!best || a * b > best.area) best = { area: a * b, box, size };
+  });
+  if (!best) return null;
+
+  const { box, size } = best;
+  const axis = size.x < size.z ? 'x' : 'z';
+  const dir = new THREE.Vector3(axis === 'x' ? 1 : 0, 0, axis === 'z' ? 1 : 0);
+  const faceZ = (sign) =>
+    dir.clone().multiplyScalar(sign).applyAxisAngle(new THREE.Vector3(0, 1, 0), MONITOR_TURN).z;
+  let sign = faceZ(1) >= faceZ(-1) ? 1 : -1;
+  if (SCREEN_PLANE.flip) sign = -sign;
+
+  const S = MONITOR_SCALE;
+  const centre = box.getCenter(new THREE.Vector3()).multiplyScalar(S);
+  centre[axis] = (sign > 0 ? box.max[axis] : box.min[axis]) * S + sign * SCREEN_PLANE.lift;
+  centre.y += SCREEN_PLANE.shiftY;
+
+  return {
+    axis,
+    sign,
+    position: centre.toArray(),
+    size: [
+      (axis === 'x' ? size.z : size.x) * S * SCREEN_PLANE.fitW,
+      size.y * S * SCREEN_PLANE.fitH,
+    ],
+    turn: axis === 'x' ? (sign * Math.PI) / 2 : sign > 0 ? 0 : Math.PI,
+  };
+}
+
+function ScreenWallpaper({ screen, monitor, day, hovered, debug }) {
+  const gl = useThree((state) => state.gl);
+  const [night, bright] = useTexture([SCREEN_NIGHT, SCREEN_DAY]);
+  const mesh = useMemo(() => firstMesh(screen), [screen]);
+
+  const sig = [MONITOR_TURN, MONITOR_SCALE, ...Object.values(SCREEN_PLANE)].join();
+  const panel = useMemo(() => (mesh ? null : findPanel(monitor)), [mesh, monitor, sig]);
+
+  const matRef = useRef(null);
+
+  useEffect(() => {
+    if (!mesh) return undefined;
+    const original = mesh.material;
+    const material = new THREE.MeshBasicMaterial({ toneMapped: false });
+    mesh.material = material;
+    matRef.current = material;
+    return () => {
+      mesh.material = original;
+      material.dispose();
+      matRef.current = null;
+    };
+  }, [mesh]);
+
+  useEffect(() => {
+    if (mesh) {
+      const hasUV = Boolean(mesh.geometry.attributes.uv);
+      if (debug) console.log(`screen wallpaper -> mesh "${mesh.name}", UV map: ${hasUV ? 'yes' : 'MISSING'}`);
+      mesh.geometry.computeBoundingBox();
+      const s = mesh.geometry.boundingBox.getSize(new THREE.Vector3());
+      const [a, b] = [s.x, s.y, s.z].sort((p, q) => q - p);
+      prepare(night, a / b, false, gl);
+      prepare(bright, a / b, false, gl);
+    } else if (panel) {
+      const aspect = panel.size[0] / panel.size[1];
+      prepare(night, aspect, true, gl);
+      prepare(bright, aspect, true, gl);
+      if (debug) {
+        console.log('screen plane ->', {
+          thinAxis: panel.axis,
+          faces: panel.sign > 0 ? `+${panel.axis}` : `-${panel.axis}`,
+          imageSize: panel.size.map((n) => Math.round(n * 100) / 100),
+        });
+      }
+    }
+  }, [mesh, panel, night, bright, gl, debug]);
+
+  useEffect(() => {
+    const m = matRef.current;
+    if (!m) return;
+    m.map = day ? bright : night;
+    m.color.setScalar(hovered ? 1 : 0.88);
+    m.needsUpdate = true;
+  }, [mesh, day, hovered, night, bright]);
+
+  if (mesh || !panel) return null;
+
+  return (
+    <mesh position={panel.position} rotation-y={panel.turn}>
+      <planeGeometry args={panel.size} />
+      <meshBasicMaterial
+        map={day ? bright : night}
+        color={hovered ? '#ffffff' : '#e6e6e6'}
+        toneMapped={false}
+      />
+    </mesh>
+  );
+}
 
 function MonitorLight({ pos, aim, day, debug }) {
   const light = useRef(null);
@@ -91,14 +234,12 @@ function MonitorLight({ pos, aim, day, debug }) {
   const mix = useRef(day);
   const [ax, ay, az] = aim;
 
-  // the light needs a target object in the scene to aim at
   useEffect(() => {
     target.position.set(ax, ay, az);
     target.updateMatrixWorld();
     if (light.current) light.current.target = target;
   }, [target, ax, ay, az]);
 
-  // eases between the day and night brightness
   useFrame((_, delta) => {
     mix.current = THREE.MathUtils.damp(mix.current, day, 2.5, delta);
     if (light.current) {
@@ -106,7 +247,6 @@ function MonitorLight({ pos, aim, day, debug }) {
     }
   });
 
-  // debug only: a yellow cone shows where it points
   useHelper(debug ? light : undefined, THREE.SpotLightHelper, '#ffcc00');
 
   return (
@@ -136,13 +276,11 @@ function WallShelf({ position }) {
 
   return (
     <group position={position}>
-      {/* the board */}
       <mesh>
         <boxGeometry args={[width, thickness, depth]} />
         <meshStandardMaterial color={color} roughness={0.8} />
       </mesh>
 
-      {/* two brackets under it */}
       {[-1, 1].map((side) => (
         <mesh key={side} position={[side * (width / 2 - 0.1), -(thickness / 2 + 0.05), -0.02]}>
           <boxGeometry args={[0.025, 0.1, depth - 0.04]} />
@@ -150,23 +288,7 @@ function WallShelf({ position }) {
         </mesh>
       ))}
 
-      {/* books standing on it */}
-      {SHELF_BOOKS.map(([bx, h, w, c]) => (
-        <mesh key={bx} position={[bx, thickness / 2 + h / 2, 0]}>
-          <boxGeometry args={[w, h, depth - 0.06]} />
-          <meshStandardMaterial color={c} />
-        </mesh>
-      ))}
-
-      {/* a small plant */}
-      <mesh position={[0.4, thickness / 2 + 0.04, 0]}>
-        <cylinderGeometry args={[0.05, 0.04, 0.08, 16]} />
-        <meshStandardMaterial color="#b5654a" />
-      </mesh>
-      <mesh position={[0.4, thickness / 2 + 0.13, 0]}>
-        <sphereGeometry args={[0.07, 16, 12]} />
-        <meshStandardMaterial color="#4f8a5b" />
-      </mesh>
+      {/* TODO: Add Desktop here */}
     </group>
   );
 }
@@ -203,26 +325,42 @@ function DebugControls() {
   );
 }
 
+function useSceneDay() {
+  const read = () =>
+    document.documentElement.getAttribute('data-theme') === 'light' ? 1 : 0;
+  const [day, setDay] = useState(read);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => setDay(read()));
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return day;
+}
+
 function RoomScene({ onScreenClick, debug }) {
   const table = useGLTF(TABLE_URL).scene;
   const monitor = useGLTF(MONITOR_URL).scene;
   const screen = useMemo(() => findByPrefix(monitor, /^screen/i), [monitor]);
   const [hovered, setHovered] = useState(false);
+  const day = useSceneDay();
 
-  // measured once per model, using clones so the result ignores wherever the monitor is currently placed
   const sizes = useMemo(() => {
     table.rotation.set(...TABLE_ROT);
 
     const sized = monitor.clone();
-    sized.scale.setScalar(MONITOR_SCALE);       // measured at its final size...
+    sized.scale.setScalar(MONITOR_SCALE);
 
     const turned = sized.clone();
-    turned.rotation.y = MONITOR_TURN;           // ...and in the orientation it will actually sit
+    turned.rotation.y = MONITOR_TURN;
 
     return { t: measure(table), m: measure(sized), footprint: measure(turned).size };
   }, [table, monitor]);
 
-  // placement is plain arithmetic, so it runs on every render and always follows the constants
   const { t, m, footprint } = sizes;
   const shelfH = SHELF.enabled ? SHELF.height : 0;
   const rearDepth = Math.max(footprint.z, SHELF.enabled ? SHELF.depth : 0);
@@ -235,16 +373,13 @@ function RoomScene({ onScreenClick, debug }) {
   const shelfY = shelfBottom + shelfH / 2;
   const monitorBase = shelfBottom + shelfH + MONITOR_LIFT;
 
-  // the wall shelf above the monitor
   const monitorTop = monitorBase + m.size.y;
   const wallShelfPos = [
     x + WALL_SHELF.nudgeX,
-    monitorTop + WALL_SHELF.clearance + WALL_SHELF.thickness / 2,     // the board's centre
-    wallZ + WALL_SHELF.depth / 2 + 0.005,                             // flat against the wall, 5 mm off it
+    monitorTop + WALL_SHELF.clearance + WALL_SHELF.thickness / 2,
+    wallZ + WALL_SHELF.depth / 2 + 0.005,
   ];
 
-  // const { t, m, x, z, floorY, wallZ, shelfY, monitorBase } = layout;
-  // the click target is the Screen mesh, or the whole monitor if there isn't one
   const isScreen = (e) => !screen || /^screen/i.test(e.object.name);
 
   useEffect(() => {
@@ -307,6 +442,18 @@ function RoomScene({ onScreenClick, debug }) {
           <group scale={MONITOR_SCALE}>
             <primitive object={monitor} />
           </group>
+
+          <Suspense fallback={null}>
+            <RoomBoundary>
+              <ScreenWallpaper
+                screen={screen}
+                monitor={monitor}
+                day={day}
+                hovered={hovered}
+                debug={debug}
+              />
+            </RoomBoundary>
+          </Suspense>
         </group>
       </group>
         <MonitorLight

@@ -61,7 +61,7 @@
 }
 
 @media (min-width: 768px) {
-  .app-main { padding: 1.5rem 1.5rem calc(var(--taskbar-h) + 1.5rem); }
+  .app-main { padding: 1.25rem 1.25rem calc(var(--taskbar-h) + 1.25rem); }
 }
 
 @media (min-width: 768px) {
