@@ -7,6 +7,7 @@ const { createProxyMiddleware } = require('http-proxy-middleware');
 const ROOT = path.resolve(__dirname, '..', 'dev-media');
 
 module.exports = function (app) {
+  app.use(createProxyMiddleware({ pathFilter: '/api/ml', target: 'http://127.0.0.1:8001', changeOrigin: true }));
   app.use(
     createProxyMiddleware({
       pathFilter: '/api',
