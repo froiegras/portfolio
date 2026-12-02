@@ -1,6 +1,11 @@
 FROM python:3.11-slim AS build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        libgl1 \
+        libglib2.0-0 \
+        libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
@@ -9,7 +14,11 @@ RUN /venv/bin/python -c "from insightface.app import FaceAnalysis; a = FaceAnaly
 FROM python:3.11-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 INSIGHTFACE_ROOT=/opt/insightface MODEL_PATH=/models/itzy_clf.pkl PATH="/venv/bin:$PATH"
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libglib2.0-0 \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        libgl1 \
+        libglib2.0-0 \
+        libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /venv /venv
 COPY --from=build /opt/insightface /opt/insightface
