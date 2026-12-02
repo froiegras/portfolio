@@ -6,6 +6,7 @@ import Photos from './Photos/Photos';
 import ReadmeFile from './ReadmeFile/ReadmeFile';
 import RecycleBin from './RecycleBin/RecycleBin';
 import Resume from './Resume/Resume';
+import KpopDemo from './KpopDemo/KpopDemo';
 
 export const pages = {
   interests: { Component: Interests, title: 'My Interests' },
@@ -15,5 +16,6 @@ export const pages = {
   playlists: { Component: Playlists, title: 'Playlists' },
   photos: { Component: Photos, title: 'Photos' },
   readme: { Component: ReadmeFile, title: 'README.txt' },
+  kpop: { Component: KpopDemo, title: 'K-Pop Demo' },
   trash: { Component: RecycleBin, title: 'Recycle Bin' },
 };
