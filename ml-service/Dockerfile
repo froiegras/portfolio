@@ -13,7 +13,7 @@ RUN /venv/bin/python -c "from insightface.app import FaceAnalysis; a = FaceAnaly
 
 FROM python:3.11-slim
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1 INSIGHTFACE_ROOT=/opt/insightface MODEL_PATH=/models/itzy_clf.pkl PATH="/venv/bin:$PATH"
+ENV PYTHONUNBUFFERED=1 INSIGHTFACE_ROOT=/opt/insightface MODEL_DIR=/models PATH="/venv/bin:$PATH"
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         libgl1 \
