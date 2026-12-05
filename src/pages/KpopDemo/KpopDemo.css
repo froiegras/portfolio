@@ -89,6 +89,17 @@
 .demo-frames.single .demo-preds { align-self: center; padding: 1rem 1.5rem; }
 .demo-frames.single .demo-bars li { font-size: 1rem; }
 
+.demo-group { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8125rem; color: rgb(var(--c-muted)); }
+.demo-group select {
+  min-height: 36px;
+  padding: 0.25rem 0.75rem;
+  color: rgb(var(--c-fg));
+  font: inherit;
+  background: rgb(var(--c-surface-2));
+  border: 1px solid rgb(var(--c-line));
+  border-radius: 0.375rem;
+}
+
 @media (max-width: 767px) {
   .demo-frames.single .demo-frame { grid-template-columns: minmax(0, 1fr); }
   .demo-frames.single .demo-preds { padding: 0.75rem; }

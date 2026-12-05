@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { classifyImage } from '../../api/ml';
+import { classifyImage, getGroups } from '../../api/ml';
 import './KpopDemo.css';
 
 const MAX_IMAGE_MB = 10;
@@ -85,11 +85,25 @@ export default function KpopDemo() {
   const [fileName, setFileName] = useState('');
   const [kind, setKind] = useState('image');
   const [dragging, setDragging] = useState(false);
+  const [groups, setGroups] = useState([]);
+  const [group, setGroup] = useState('');
+  const lastFile = useRef(null);
   const urls = useRef([]);
   const input = useRef(null);
   const run = useRef(0);
 
   useEffect(() => () => revokeAll(urls.current), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getGroups(controller.signal)
+      .then((d) => {
+        setGroups(d.groups || []);
+        setGroup((cur) => cur || d.groups?.[0]?.id || '');
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const track = (blobOrFile) => {
     const url = URL.createObjectURL(blobOrFile);
@@ -139,7 +153,7 @@ export default function KpopDemo() {
         const src = track(blob);
         if (id !== run.current) return;
         setFrames([{ src, label: '', result: { faces: [] }, pending: true }]);
-        const result = await classifyImage(blob);
+        const result = await classifyImage(blob, group);
         out.push({ src, label: '', result });
       } else {
         const video = await loadVideo(url);
@@ -211,6 +225,21 @@ export default function KpopDemo() {
           e.target.value = '';
         }}
       />
+
+      {groups.length > 1 && (
+        <label className="demo-group">
+          Group
+          <select
+            value={group}
+            onChange={(e) => {
+              setGroup(e.target.value);
+              if (lastFile.current) analyse(lastFile.current, e.target.value);
+            }}
+          >
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.id}</option>)}
+          </select>
+        </label>
+      )}
 
       {status === 'error' && <p className="demo-error" role="alert">{error}</p>}
 
