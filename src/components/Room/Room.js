@@ -9,7 +9,7 @@ const SCREEN_DAY = '/assets/room/screen-day.webp';
 
 const SHOTS = {
   room: { pos: [-0.07, 1.27, 2.65], look: [0, 1.15, -1.45] },
-  monitor: { pos: [0, 1.25, -0.72], look: [0, 1.25, -1.47] },
+  monitor: { pos: [-0.06, 1.21, 1.27], look: [0, 1.15, -1.45] },
 };
 
 const SCREEN_PLANE = {
@@ -20,16 +20,16 @@ const SCREEN_PLANE = {
   flip: false,
 };
 
-function CameraRig({ entering, onArrived }) {
+function CameraRig({ entering, onArrived, shotRef }) {
   const look = useRef(new THREE.Vector3(...SHOTS.room.look));
   const target = useRef(new THREE.Vector3());
   const arrived = useRef(false);
 
   useFrame((state, delta) => {
     const { camera, pointer } = state;
-    const shot = entering ? SHOTS.monitor : SHOTS.room;
+    const shot = entering ? shotRef?.current || SHOTS.monitor : SHOTS.room;
     const sway = entering ? 0 : 1;
-    const speed = entering ? 2.6 : 3;
+    const speed = entering ? 1 : 2;
 
   target.current.set(
     shot.pos[0] + pointer.x * 0.15 * sway,
@@ -165,8 +165,8 @@ function ScreenWallpaper({ screen, monitor, day, hovered, debug }) {
   const [night, bright] = useTexture([SCREEN_NIGHT, SCREEN_DAY]);
   const mesh = useMemo(() => firstMesh(screen), [screen]);
 
-  const sig = [MONITOR_TURN, MONITOR_SCALE, ...Object.values(SCREEN_PLANE)].join();
-  const panel = useMemo(() => (mesh ? null : findPanel(monitor)), [mesh, monitor, sig]);
+  // const sig = [MONITOR_TURN, MONITOR_SCALE, ...Object.values(SCREEN_PLANE)].join();
+  const panel = useMemo(() => (mesh ? null : findPanel(monitor)), [mesh, monitor]);
 
   const matRef = useRef(null);
 
@@ -342,12 +342,17 @@ function useSceneDay() {
   return day;
 }
 
-function RoomScene({ onScreenClick, debug }) {
+const CAMERA_FOV = 50;
+const FILL = 1;
+
+function RoomScene({ onScreenClick, debug, shotRef }) {
   const table = useGLTF(TABLE_URL).scene;
   const monitor = useGLTF(MONITOR_URL).scene;
   const screen = useMemo(() => findByPrefix(monitor, /^screen/i), [monitor]);
   const [hovered, setHovered] = useState(false);
   const day = useSceneDay();
+  const monitorRef = useRef(null);
+  const aspect = useThree((state) => state.size.width / state.size.height);
 
   const sizes = useMemo(() => {
     table.rotation.set(...TABLE_ROT);
@@ -400,15 +405,55 @@ function RoomScene({ onScreenClick, debug }) {
     console.log('table   size', fmt(t.size), 'min', fmt(t.box.min), 'max', fmt(t.box.max));
     console.log('monitor size', fmt(m.size), 'min', fmt(m.box.min), 'max', fmt(m.box.max));
     console.log(screen ? `Screen mesh found: "${screen.name}"` : 'No Screen mesh: any click on the monitor will enter');
+  }, [debug, t, m, screen]);
 
-    const focus = screen || monitor;
-    focus.updateWorldMatrix(true, true);
-    const fb = new THREE.Box3().setFromObject(focus);
-    const c = fb.getCenter(new THREE.Vector3());
-    const s = fb.getSize(new THREE.Vector3());
-    const dist = (s.y / 2) / Math.tan(THREE.MathUtils.degToRad(25)) * 1.1;   // 25 = half of the camera's fov of 50
-    console.log(`monitor: { pos: [${round2(c.x)}, ${round2(c.y)}, ${round2(c.z + dist)}], look: [${round2(c.x)}, ${round2(c.y)}, ${round2(c.z)}] },`);
-  }, [debug, t, m, screen, monitor]);
+  useEffect(() => {
+    const group = monitorRef.current;
+    if (!group || !shotRef) return;
+    group.updateWorldMatrix(true, true);
+
+    let best = null;
+    (screen ? firstMesh(screen) : group).traverse((o) => {
+      if (!o.isMesh) return;
+      const box = new THREE.Box3().setFromObject(o);
+      const size = box.getSize(new THREE.Vector3());
+      const [a, b] = [size.x, size.y, size.z].sort((p, q) => q - p);
+      if (!best || a * b > best.area) best = { area: a * b, box, size };
+    });
+    if (!best) return;
+
+    const { box, size } = best;
+    const centre = box.getCenter(new THREE.Vector3());
+    const axis = size.x < size.z ? 'x' : 'z';
+    const other = axis === 'x' ? 'z' : 'x';
+    const sign = SHOTS.room.pos[axis] >= centre[axis] ? 1 : -1;
+    const face = sign > 0 ? box.max[axis] : box.min[axis];
+
+    const halfFov = THREE.MathUtils.degToRad(CAMERA_FOV) / 2;
+    const distH = size.y / 2 / Math.tan(halfFov);
+    const distW = size[other] / 2 / (Math.tan(halfFov) * aspect);
+
+    const STOP_PADDING = 0.25;
+    const MIN_DIST = 0.35;
+
+    const rawDist = Math.max(distH, distW) * FILL + STOP_PADDING;
+    const dist = Math.max(MIN_DIST, rawDist);
+
+    const pos = centre.clone();
+    pos[axis] = face + sign * dist;
+    const look = centre.clone();
+    look[axis] = face;
+
+    const roomDirZ = Math.sign(SHOTS.room.pos[2] - look.z) || 1;
+    const offsetZ = Math.abs(pos.z - look.z);
+    pos.z = look.z + roomDirZ * Math.max(offsetZ, 0.45);
+
+    shotRef.current = { pos: pos.toArray(), look: look.toArray() };
+    if (debug) {
+      const r = (n) => Math.round(n * 100) / 100;
+      console.log('zoom shot ->', { pos: pos.toArray().map(r), look: look.toArray().map(r), facing: `${sign > 0 ? '+' : '-'}${axis}` });
+    }
+  });
 
   return (
     <group>
@@ -432,6 +477,7 @@ function RoomScene({ onScreenClick, debug }) {
       {WALL_SHELF.enabled && <WallShelf position={wallShelfPos} />}
 
       <group
+        ref={monitorRef}
         position={[x, monitorBase, z]}
         rotation-y={MONITOR_TURN}
         onClick={(e) => { if (isScreen(e)) { e.stopPropagation(); onScreenClick(); } }}
@@ -493,6 +539,8 @@ class RoomBoundary extends React.Component {
 }
 
 export default function Room({ onEnter }) {
+  const shotRef = useRef(null);
+
   const [entering, setEntering] = useState(false);
   const [reduced] = useState(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -515,14 +563,14 @@ export default function Room({ onEnter }) {
         fallback={<p className="room-error">Couldn't load the room. Check the console.</p>}
       >
         <div className="room-canvas" aria-hidden="true">
-          <Canvas camera={{ position: SHOTS.room.pos, fov: 50 }} dpr={[1, 2]}>
+          <Canvas camera={{ position: SHOTS.room.pos, fov: CAMERA_FOV }} dpr={[1, 2]}>
             <color attach="background" args={['#0f1014']} />
             <ambientLight intensity={0.9} />
             <directionalLight position={[1, 1, 3]} intensity={1} />
-            {debug ? <DebugControls /> : <CameraRig entering={entering} onArrived={onEnter} />}
+            {debug ? <DebugControls /> : <CameraRig entering={entering} onArrived={onEnter} shotRef={shotRef} />}
 
             <Suspense fallback={null}>
-              <RoomScene debug={debug} onScreenClick={debug ? () => console.log('Screen clicked') : start} />
+              <RoomScene debug={debug} shotRef={shotRef} onScreenClick={debug ? () => console.log('Screen clicked') : start} />
             </Suspense>
           </Canvas>
         </div>
