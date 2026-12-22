@@ -6,6 +6,15 @@ export const profile = {
   birthMonth: 4,
   birthDay: 15,
 
+  badgesLabel: 'Fan of',
+    badges: [
+      { id: 'twice', name: 'TWICE', logo: '/assets/badges/twice.svg'},
+      { id: 't1', name: 'T1', logo: '/assets/badges/t1.svg'},
+      { id: 'sw', name: 'Star Wars', logo: '/assets/badges/star-wars.svg'},
+      { id: 'heat', name: 'Miami Heat', logo: '/assets/badges/heat.svg'},
+
+    ],
+
   details: [
     { label: 'Height', value: '169cm' },
     { label: 'Weight', value: '85kg', hint: 'I\'m not sure, I haven\'t checked in a while' },

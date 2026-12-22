@@ -27,7 +27,7 @@ function ageFrom(year, month) {
 }
 
 export default function ProfileWidget({ className = '' }) {
-  const { name, avatar, tagline, birthYear, birthMonth, details = [], socials = [] } = profile;
+  const { name, avatar, tagline, birthYear, birthMonth, details = [], badges = [], socials = [] } = profile;
 
   const rows = [
     ...(birthYear ? [{ label: 'Age', value: ageFrom(birthYear, birthMonth || 1) }] : []),
@@ -49,6 +49,32 @@ export default function ProfileWidget({ className = '' }) {
           {tagline && <p className="profile-tagline">{tagline}</p>}
         </div>
       </div>
+
+      {badges.length > 0 && (
+        <div className="profile-badges">
+          <ul className="profile-badge-list">
+            {badges.map((b) => (
+              <li key={b.id}>
+                <Tooltip
+                  text={b.note ? `${b.name} · ${b.note}` : b.name}
+                  as={b.url ? 'a' : 'button'}
+                  {...(b.url ? { href: b.url, target: '_blank', rel: 'noreferrer' } : {})}
+                  className={`profile-badge${b.plate ? ' plate' : ''}`}
+                  aria-label={b.name}
+                >
+                  {b.logo ? (
+                    <img src={b.logo} alt="" loading="lazy" />
+                  ) : (
+                    <span className="profile-badge-text" style={{ background: b.color }} aria-hidden="true">
+                      {b.short || b.name.slice(0, 2)}
+                    </span>
+                  )}
+                </Tooltip>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {rows.length > 0 && (
         <dl className="profile-details">

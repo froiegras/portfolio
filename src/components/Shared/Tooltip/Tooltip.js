@@ -10,7 +10,7 @@ const focusVisible = (el) => {
   }
 };
 
-export default function Tooltip({ text, children }) {
+export default function Tooltip({ text, children, as: Tag = 'button', className = '', ...rest }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
   const triggerRef = useRef(null);
@@ -58,20 +58,21 @@ export default function Tooltip({ text, children }) {
 
   return (
     <>
-      <button
+      <Tag
         ref={triggerRef}
-        type="button"
-        className="tt-trigger"
+        type={Tag === 'button' ? 'button' : undefined}
+        className={`tt-trigger ${className}`.trim()}
         aria-describedby={open ? id : undefined}
         onPointerDown={(e) => { lastType.current = e.pointerType; }}
         onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen(true); }}
         onPointerLeave={(e) => { if (e.pointerType === 'mouse') setOpen(false); }}
-        onClick={() => { if (lastType.current !== 'mouse') setOpen((o) => !o); }}
+        onClick={() => { if (Tag !== 'a' && lastType.current !== 'mouse') setOpen((o) => !o); }}
         onFocus={(e) => { if (focusVisible(e.currentTarget)) setOpen(true); }}
         onBlur={() => setOpen(false)}
+        {...rest}
       >
         {children}
-      </button>
+      </Tag>
 
       {open &&
         createPortal(
