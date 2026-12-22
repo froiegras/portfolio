@@ -65,7 +65,7 @@
   font-size: 1.25rem;
   cursor: pointer;
 }
-.gallery-close { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 1; }
+.gallery-close { position: absolute; top: 0.25rem; right: 0.25rem; z-index: 1; min-width: 1.5rem; min-height: 1.5rem; font-size: .75rem; }
 .gallery-nav { display: flex; justify-content: center; gap: 1rem; margin-top: 0.75rem; }
 
 .gallery-thumb { position: relative; }
