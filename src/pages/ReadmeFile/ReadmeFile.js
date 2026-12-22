@@ -8,9 +8,9 @@ I'm a software engineer who likes video games, music, and coding (only when it w
 
 WHAT'S ON THIS COMPUTER
 -----------------------
-Taskbar   Interests ❤️, Skills 🔧, Work 💼, Projects 👨‍💻
-Desktop   Playlists, Photos, this README, and the Recycle Bin
-Tray      Widgets for Profile, Spotify and Steam. Click one to minimize or restore it.
+Taskbar   Interests ❤️, Skills 🔧, Projects 👨‍💻
+Desktop   Playlists, Photos, this README, Resume.pdf, Kpop Demo, Notes, and the Recycle Bin
+Tray      Widgets for Profile, Current Obsession, Spotify and Steam. Click one to minimize or restore it.
 
 TIPS
 ----
